@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>نظام TaskWay</title>
+<style>
+:root{--n:#14285a;--b:#1769c2;--o:#b85408;--g:#14794a;--r:#b3261e;--l:#d9e0ee;--s:#f3f6fb}
+*{box-sizing:border-box}body{margin:0;font-family:Cairo,"Segoe UI",Tahoma,sans-serif;background:#fff;color:#1b2238;line-height:1.7}
+header{background:var(--n);color:#fff;padding:10px 16px}.wrap{max-width:1000px;margin:auto}main{padding:16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.grow{flex:1;min-width:180px}
+h1,h2,h3{margin:8px 0;line-height:1.4}h1{font-size:1.3rem}h3{font-size:1.05rem}
+button,input,select,textarea{font:inherit;padding:7px 12px;border:1px solid var(--l);border-radius:8px;background:#fff;color:inherit;max-width:100%}
+button{cursor:pointer;font-weight:700}.p{background:var(--n);color:#fff;border-color:var(--n)}.d{color:var(--r)}
+header button.on{background:#ffb454;border-color:#ffb454;color:var(--n)}
+:focus-visible{outline:3px solid #ffb454}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));border:1px solid var(--l);border-radius:10px;margin-bottom:14px}
+.stats div{padding:10px;text-align:center}.stats b{display:block;font-size:1.8rem;color:var(--n)}
+.task{display:flex;gap:14px;border-bottom:1px solid var(--l);padding:14px 0}
+.date{width:74px;flex:none;text-align:center;border-radius:10px;background:var(--s);border-top:6px solid var(--b);padding:6px;align-self:flex-start}.date b{display:block;font-size:1.8rem;line-height:1.2}
+.offline .date{border-color:var(--o)}
+.badge{display:inline-block;padding:1px 10px;border-radius:20px;color:#fff;font-size:.82rem;background:var(--b)}
+.badge.offline{background:var(--o)}.badge.ok{background:var(--g)}.badge.bad{background:var(--r)}.badge.wait{background:#59627a}
+.box{border:1px solid var(--l);border-radius:12px;padding:16px;margin-bottom:14px}
+label{display:block;font-weight:700;margin-top:8px}label>*{display:block;width:100%;font-weight:400}
+.err{color:var(--r);font-weight:700;min-height:1.5em}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{border:1px solid var(--l);padding:6px 8px;text-align:right}th{background:var(--s)}
+.bar{background:var(--l);height:9px;border-radius:9px;min-width:90px}.bar i{display:block;height:100%;border-radius:9px;background:var(--g)}.bar.lt i{background:var(--r)}
+dialog{width:min(620px,94vw);border:0;border-radius:14px;padding:18px}dialog::backdrop{background:#0b153099}
+.login{max-width:460px;margin:30px auto}.login button,.login select{width:100%;margin-top:10px}
+footer{text-align:center;padding:20px}footer button{font-size:.8rem}
+@media print{header,footer,.noprint,dialog{display:none!important}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}main{padding:0}}
+</style>
+</head>
+<body>
+<header></header>
+<main class="wrap"></main>
+<footer><button data-a="reset">إعادة ضبط البيانات التجريبية</button></footer>
+<dialog></dialog>
+<script>
+"use strict";
+const KEY='taskway_db_v1',$=s=>document.querySelector(s),H=36e5;
+const ROLES={student:'طالب',staff:'عضو هيئة تدريس / معاون',admin:'منسق الفرقة / إدارة القسم'};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const uid=p=>p+'-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const local=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,16);
+const at=(days,h)=>{const d=new Date();d.setDate(d.getDate()+days);d.setHours(h,0,0,0);return local(d)};
+const fmt=v=>new Date(v).toLocaleString('ar-EG',{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'});
+const isUrl=v=>{try{const u=new URL(v);return /^https?:$/.test(u.protocol)&&u.hostname.includes('.')}catch{return false}};
+
+function seed(){
+ const students=['مريم أحمد','يوسف علي','سلمى محمد','عمر خالد','نور حسن'].map((n,i)=>({student_id:'STU-2026-0'+(i+1),full_name:n,email:`student${i+1}@example.edu.eg`,year:'الفرقة الأولى',department:'تكنولوجيا التعليم'}));
+ const courses=[['ET101','مدخل إلى تكنولوجيا التعليم','د. سارة محمود'],['ET102','أساسيات الوسائط المتعددة','د. أحمد حسن'],['ET103','التصميم التعليمي','م. ندى عادل'],['ET104','تطبيقات الحاسب في التعليم','د. كريم إبراهيم']].map(c=>({course_code:c[0],course_name:c[1],instructor_name:c[2],semester:'الفصل الدراسي الأول'}));
+ const tasks=[
+  ['ET102','تصميم إنفوجرافيك تعليمي تفاعلي','تصميم إنفوجرافيك يوضح مراحل التصميم التعليمي بصيغة PDF ورفعه على المنصة.','online','https://classroom.google.com/taskway-et102',at(3,23)],
+  ['ET101','ملف تطبيقات الوسائل التعليمية (مطبوع)','تسليم ملف الأنشطة العملية مطبوعاً ومغلفاً خلال السكشن العملي.','offline','معمل تكنولوجيا التعليم (2) - الدور الثاني',at(1,12)],
+  ['ET103','تحليل خصائص المتعلمين','تقرير من صفحتين يحلل خصائص فئة مستهدفة.','online','https://forms.gle/taskway-et103',at(-2,20)],
+  ['ET104','تطبيق عملي على العروض التقديمية','عرض الملف على المعيد من فلاشة داخل المعمل.','offline','معمل الوسائط 2 بالكلية',at(6,11)],
+  ['ET101','ورقة بحثية قصيرة عن التعلم الإلكتروني','تسليم نسخة ورقية موقعة باسم الطالب.','offline','مكتب الهيئة المعاونة',at(10,13)]
+ ].map((t,i)=>({task_id:'TSK-0'+(i+1),course_code:t[0],title:t[1],description:t[2],delivery_type:t[3],location_or_link:t[4],deadline:t[5]}));
+ const db={students,courses,tasks,submissions:[],notifications:[]};
+ students.forEach((s,i)=>tasks.forEach((t,j)=>{
+  const done=i>0&&(i+j)%3!==0, late=done&&j===2&&i%2===1;
+  db.submissions.push({submission_id:`SUB-${i}${j}`,student_id:s.student_id,task_id:t.task_id,status:late?'late':done?'submitted_'+t.delivery_type:'pending',submitted_at:done?(late?at(-1,9):at(-3,10)):'',notes_or_proof:done?'تم التسليم (بيانات تجريبية)':''});
+ }));
+ return db;
+}
+let db,stored=true;
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch{stored=false}}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));db=d&&Array.isArray(d.tasks)?d:seed()}catch{db=seed()}save()}
+
+let role=null,sid='STU-2026-01',view='home',editing=null,F={q:'',c:'',t:'',s:''};
+const course=c=>db.courses.find(x=>x.course_code===c);
+const task=id=>db.tasks.find(x=>x.task_id===id);
+const sub=(t,s=sid)=>db.submissions.find(x=>x.task_id===t&&x.student_id===s);
+const byDate=()=>[...db.tasks].sort((a,b)=>new Date(a.deadline)-new Date(b.deadline));
+const done=s=>s.status!=='pending';
+const overdue=(t,s)=>!done(s)&&new Date(t.deadline)<new Date();
+const urgent=(t,s)=>{const d=new Date(t.deadline),x=d-Date.now();return !done(s)&&x>0&&(x<=24*H||d.toDateString()===new Date().toDateString())};
+const badge=t=>t.delivery_type==='online'?'<span class="badge">تسليم أونلاين 🌐</span>':'<span class="badge offline">تسليم أوفلاين 🏫</span>';
+function state(t,s){
+ if(s.status==='late')return['bad','سُلِّم متأخراً'];
+ if(done(s))return['ok',s.status==='submitted_online'?'تم التسليم أونلاين':'تم التسليم أوفلاين'];
+ return overdue(t,s)?['bad','متأخر ولم يُسلَّم']:['wait','قيد التنفيذ'];
+}
+const tag=(t,s)=>{const[c,l]=state(t,s);return`<span class="badge ${c}">${l}</span>`};
+function left(v){const x=new Date(v)-Date.now();if(x<=0)return'انتهى الموعد';const d=Math.floor(x/864e5),h=Math.floor(x%864e5/H),m=Math.floor(x%H/6e4);return`⏳ المتبقي: ${d} يوم و${h} ساعة و${m} دقيقة`}
+const place=t=>t.delivery_type==='online'&&isUrl(t.location_or_link)?`<a href="${esc(t.location_or_link)}" target="_blank" rel="noopener" dir="ltr">${esc(t.location_or_link)}</a>`:esc(t.location_or_link);
+
+function notify(t,message,kind,s){db.notifications.push({notification_id:uid('NOT'),student_id:s,task_id:t.task_id,message,kind,sent_at:local(new Date()),is_read:false})}
+function reminders(){
+ db.tasks.forEach(t=>db.students.forEach(s=>{
+  const x=new Date(t.deadline)-Date.now(),m=sub(t.task_id,s.student_id);
+  if(x>0&&x<=48*H&&m&&!done(m)&&!db.notifications.some(n=>n.task_id===t.task_id&&n.student_id===s.student_id&&n.kind==='soon'))
+   notify(t,`تذكير: اقترب موعد تسليم «${t.title}» (${t.delivery_type==='online'?'أونلاين':'أوفلاين'}) - ${fmt(t.deadline)}`,'soon',s.student_id);
+ }));save();
+}
+
+function render(){
+ const h=$('header'),m=$('main');
+ if(!role){
+  h.innerHTML='';
+  m.innerHTML=`<div class="box login"><h1>نظام TaskWay</h1><p>منصة متابعة تاسكات ومواعيد تسليم الفرقة الأولى<br>قسم تكنولوجيا التعليم - كلية التربية النوعية، جامعة عين شمس</p>
+  <label>حساب الطالب<select id="who">${db.students.map(s=>`<option value="${s.student_id}">${esc(s.full_name)}</option>`).join('')}</select></label>
+  ${Object.entries(ROLES).map(([k,v])=>`<button class="p" data-a="login" data-v="${k}">الدخول كـ ${v}</button>`).join('')}
+  <p>إعداد: إسراء عصام الدين عبدالراضي</p></div>`;return;
+ }
+ const tabs=role==='student'?[['home','مهامي'],['report','الجدول الأسبوعي']]:role==='staff'?[['home','إدارة التاسكات'],['report','تقرير الإنجاز']]:[['home','لوحة المتابعة']];
+ const unread=db.notifications.filter(n=>n.student_id===sid&&!n.is_read).length;
+ h.innerHTML=`<div class="wrap row"><h1 class="grow">TaskWay</h1>${tabs.map(([k,v])=>`<button class="${view===k?'on':''}" data-a="view" data-v="${k}">${v}</button>`).join('')}
+ ${role==='student'?`<button data-a="bell" aria-label="التنبيهات">🔔 ${unread||''}</button>`:''}
+ <select id="role" aria-label="تبديل الدور">${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${k===role?'selected':''}>${v}</option>`).join('')}</select><button data-a="out">خروج</button></div>`;
+ const warn=stored?'':'<p class="err">المتصفح يمنع التخزين المحلي، لن تُحفظ التغييرات بعد إغلاق الصفحة.</p>';
+ m.innerHTML=warn+(role==='student'?(view==='home'?studentHome():weekly()):role==='staff'&&view==='home'?manage():report());
+ if(role==='student'&&view==='home')list();
+}
+const opts=(a,v)=>a.map(([k,l])=>`<option value="${k}" ${v===k?'selected':''}>${l}</option>`).join('');
+const courseOpts=(v,first)=>opts([['',first],...db.courses.map(c=>[c.course_code,esc(c.course_name)])],v);
+const stats=a=>`<div class="stats">${a.map(([l,n])=>`<div><b>${n}</b>${l}</div>`).join('')}</div>`;
+
+function studentHome(){
+ const a=db.tasks.map(t=>[t,sub(t.task_id)]);
+ return`<h2>أهلاً ${esc(db.students.find(s=>s.student_id===sid).full_name)}</h2>
+ ${stats([['إجمالي المهام',a.length],['مهام اليوم / العاجلة',a.filter(x=>urgent(...x)).length],['تسليم أونلاين',a.filter(x=>x[0].delivery_type==='online').length],['تسليم أوفلاين',a.filter(x=>x[0].delivery_type==='offline').length],['المهام المنجزة',a.filter(x=>done(x[1])).length]])}
+ <div class="row"><input class="grow" id="q" placeholder="ابحث في المهام" value="${esc(F.q)}">
+ <select id="c">${courseOpts(F.c,'كل المقررات')}</select>
+ <select id="t">${opts([['','كل أنواع التسليم'],['online','أونلاين'],['offline','أوفلاين']],F.t)}</select>
+ <select id="s">${opts([['','كل الحالات'],['wait','قيد التنفيذ'],['done','منجزة'],['late','متأخرة']],F.s)}</select></div><div id="list"></div>`;
+}
+function list(){
+ const q=F.q.trim().toLowerCase();
+ const rows=byDate().filter(t=>{const s=sub(t.task_id);
+  return(!q||(t.title+t.description+course(t.course_code).course_name).toLowerCase().includes(q))&&(!F.c||t.course_code===F.c)&&(!F.t||t.delivery_type===F.t)
+  &&(!F.s||(F.s==='done'?done(s):F.s==='late'?s.status==='late'||overdue(t,s):!done(s)&&!overdue(t,s)))});
+ $('#list').innerHTML=rows.map(t=>{const s=sub(t.task_id),d=new Date(t.deadline);
+  return`<article class="task ${t.delivery_type}"><div class="date"><b>${d.getDate()}</b>${d.toLocaleString('ar-EG',{month:'long'})}</div>
+  <div class="grow"><h3>${esc(t.title)}</h3><div class="row">${badge(t)} ${tag(t,s)} ${urgent(t,s)?'<span class="badge bad">عاجل</span>':''}</div>
+  <div>${esc(course(t.course_code).course_name)}، ${fmt(t.deadline)}</div>${done(s)?'':`<div data-dl="${t.deadline}">${left(t.deadline)}</div>`}
+  <button data-a="open" data-v="${t.task_id}">تفاصيل وتحديث التسليم</button></div></article>`}).join('')||'<p>لا توجد مهام مطابقة. غيّر كلمة البحث أو التصفية.</p>';
+}
+
+function modal(html){const d=$('dialog');d.innerHTML=html+'<p><button data-a="close">إغلاق</button></p>';if(!d.open)d.showModal()}
+function detail(id){
+ const t=task(id),s=sub(id),c=course(t.course_code),v=done(s)?'submitted_'+t.delivery_type:'pending';
+ modal(`<h2>${esc(t.title)}</h2>${badge(t)} ${tag(t,s)}<p>${esc(t.description)}</p>
+ <p><b>المقرر:</b> ${esc(c.course_name)} (${c.course_code})، ${esc(c.instructor_name)}<br><b>الموعد النهائي:</b> ${fmt(t.deadline)}<br><b>${t.delivery_type==='online'?'رابط':'مكان'} التسليم:</b> ${place(t)} <button data-a="copy" data-v="${id}">نسخ</button></p>
+ <label>حالة التسليم<select id="st">${opts([['pending','قيد التنفيذ'],['submitted_online','تم التسليم أونلاين'],['submitted_offline','تم التسليم أوفلاين']],v)}</select></label>
+ <label>رابط العمل أو ملاحظة التسليم<textarea id="note" rows="3">${esc(s.notes_or_proof)}</textarea></label><div class="err" role="alert"></div>
+ <button class="p" data-a="submit" data-v="${id}">حفظ التحديث</button>`);
+}
+function submit(id){
+ const t=task(id),s=sub(id),st=$('#st').value,note=$('#note').value.trim(),err=m=>$('dialog .err').textContent=m;
+ if(st!=='pending'){
+  if(st!=='submitted_'+t.delivery_type)return err(`هذا التاسك تسليمه ${t.delivery_type==='online'?'أونلاين':'أوفلاين'}، اختر الحالة المطابقة.`);
+  if(!note)return err('أدخل رابط العمل أو ملاحظة توضح التسليم.');
+  if(/^https?:/i.test(note)&&!isUrl(note))return err('صيغة رابط العمل غير صحيحة.');
+  s.submitted_at=s.submitted_at||local(new Date());
+  s.status=new Date(s.submitted_at)>new Date(t.deadline)?'late':st;
+ }else{s.status='pending';s.submitted_at=''}
+ s.notes_or_proof=note;save();$('dialog').close();render();
+}
+function bell(){
+ const n=db.notifications.filter(x=>x.student_id===sid).sort((a,b)=>b.sent_at.localeCompare(a.sent_at));
+ modal(`<h2>التنبيهات</h2><button data-a="readall">تحديد الكل كمقروء</button>${n.map(x=>`<div class="box">${x.is_read?'':'<span class="badge bad">جديد</span> '}${esc(x.message)}<br><small>${fmt(x.sent_at)}</small><br><button data-a="open" data-v="${x.task_id}" data-n="${x.notification_id}">فتح التاسك</button></div>`).join('')||'<p>لا توجد تنبيهات بعد.</p>'}`);
+}
+
+function validateTaskInput({course_code,title,delivery_type,location_or_link,deadline},old){
+ const bad=error=>({valid:false,error});
+ if(!course_code||!title.trim()||!deadline)return bad('يرجى ملء جميع الحقول الإلزامية (المقرر، عنوان التاسك، وموعد التسليم).');
+ if(title.trim().length<3)return bad('عنوان التاسك قصير جداً (3 أحرف على الأقل).');
+ if(!location_or_link.trim())return bad(delivery_type==='online'?'يرجى إدخال رابط التسليم الإلكتروني للتاسك الأونلاين.':'يرجى تحديد مكان التسليم بالكلية أو المعمل للتاسك الأوفلاين.');
+ if(delivery_type==='online'&&!isUrl(location_or_link.trim()))return bad('صيغة الرابط غير صحيحة. مثال: https://classroom.google.com/...');
+ if(isNaN(new Date(deadline)))return bad('تاريخ التسليم غير صحيح.');
+ if((!old||old.deadline!==deadline)&&new Date(deadline)<=new Date())return bad('موعد التسليم يجب أن يكون في المستقبل.');
+ return{valid:true};
+}
+function manage(){
+ const t=task(editing)||{course_code:'',title:'',description:'',delivery_type:'online',location_or_link:'',deadline:''};
+ return`<div class="box"><h2>${editing?'تعديل التاسك':'إضافة تاسك جديد'}</h2>
+ <label>المقرر<select id="course_code">${courseOpts(t.course_code,'اختر المقرر')}</select></label>
+ <label>عنوان التاسك<input id="title" value="${esc(t.title)}"></label>
+ <label>الوصف<textarea id="description" rows="3">${esc(t.description)}</textarea></label>
+ <label>نوع التسليم<select id="delivery_type">${opts([['online','أونلاين'],['offline','أوفلاين']],t.delivery_type)}</select></label>
+ <label>رابط المنصة (أونلاين) أو مكان التسليم (أوفلاين)<input id="location_or_link" value="${esc(t.location_or_link)}"></label>
+ <label>الموعد النهائي<input type="datetime-local" id="deadline" value="${t.deadline}"></label><div class="err" role="alert"></div>
+ <button class="p" data-a="savetask">${editing?'حفظ التعديلات':'إضافة التاسك'}</button> ${editing?'<button data-a="cancel">إلغاء التعديل</button>':''}</div>
+ <h2>التاسكات الحالية</h2>${byDate().map(x=>`<div class="box"><h3>${esc(x.title)}</h3>${badge(x)}<div>${esc(course(x.course_code).course_name)}، ${fmt(x.deadline)}<br>${place(x)}</div>
+ <div>سلّم ${db.students.filter(s=>done(sub(x.task_id,s.student_id))).length} من ${db.students.length}</div>
+ <button data-a="review" data-v="${x.task_id}">مراجعة التسليمات</button> <button data-a="edit" data-v="${x.task_id}">تعديل</button> <button class="d" data-a="del" data-v="${x.task_id}">حذف</button></div>`).join('')||'<p>لا توجد تاسكات. أضف أول تاسك من النموذج أعلاه.</p>'}`;
+}
+function saveTask(){
+ const d={};['course_code','title','description','delivery_type','location_or_link','deadline'].forEach(k=>d[k]=$('#'+k).value.trim());
+ const old=task(editing),r=validateTaskInput(d,old);
+ if(!r.valid){$('main .err').textContent=r.error;return}
+ let t=old;
+ if(old){Object.assign(old,d);db.notifications=db.notifications.filter(n=>n.task_id!==old.task_id||n.kind!=='soon');
+  db.submissions.filter(s=>s.task_id===old.task_id&&done(s)).forEach(s=>s.status=new Date(s.submitted_at)>new Date(d.deadline)?'late':'submitted_'+d.delivery_type)}
+ else{t={task_id:uid('TSK'),...d};db.tasks.push(t);db.students.forEach(s=>db.submissions.push({submission_id:uid('SUB'),student_id:s.student_id,task_id:t.task_id,status:'pending',submitted_at:'',notes_or_proof:''}))}
+ db.students.forEach(s=>notify(t,`${old?'تم تعديل':'تاسك جديد'}: «${t.title}»، آخر موعد ${fmt(t.deadline)}`,old?'edit':'new',s.student_id));
+ editing=null;reminders();render();
+}
+function review(id){
+ const t=task(id);
+ modal(`<h2>تسليمات: ${esc(t.title)}</h2><div class="scroll"><table><tr><th>الطالب</th><th>الحالة</th><th>وقت التسليم</th><th>الرابط / الملاحظة</th></tr>${db.students.map(s=>{const m=sub(id,s.student_id);return`<tr><td>${esc(s.full_name)}</td><td>${tag(t,m)}</td><td>${m.submitted_at?fmt(m.submitted_at):'-'}</td><td>${esc(m.notes_or_proof)||'-'}</td></tr>`}).join('')}</table></div>`);
+}
+
+function weekly(){
+ const end=Date.now()+7*864e5,rows=byDate().filter(t=>{const s=sub(t.task_id),d=new Date(t.deadline);return overdue(t,s)||(d>=new Date().setHours(0,0,0,0)&&d<=end)});
+ return`<h2>جدول التاسكات الأسبوعي</h2><p>${esc(db.students.find(s=>s.student_id===sid).full_name)}، الأيام السبعة القادمة مع المتأخرات. تاريخ التقرير: ${fmt(new Date())}</p>
+ <button class="p noprint" data-a="print">طباعة / حفظ PDF</button><div class="scroll"><table><tr><th>الموعد</th><th>المقرر</th><th>التاسك</th><th>النوع</th><th>المكان / الرابط</th><th>الحالة</th></tr>
+ ${rows.map(t=>`<tr><td>${fmt(t.deadline)}</td><td>${esc(course(t.course_code).course_name)}</td><td>${esc(t.title)}</td><td>${badge(t)}</td><td>${place(t)}</td><td>${tag(t,sub(t.task_id))}</td></tr>`).join('')||'<tr><td colspan="6">لا توجد مهام هذا الأسبوع.</td></tr>'}</table></div>`;
+}
+function calc(tasks){
+ let all=0,ok=0,late=0;
+ tasks.forEach(t=>db.students.forEach(s=>{const m=sub(t.task_id,s.student_id);all++;if(done(m))ok++;if(m.status==='late'||overdue(t,m))late++}));
+ return{n:tasks.length,all,ok,late,pc:all?Math.round(ok*100/all):0,pl:all?Math.round(late*100/all):0};
+}
+const rowsData=()=>db.courses.map(c=>({c,...calc(db.tasks.filter(t=>t.course_code===c.course_code))}));
+function report(){
+ const a=calc(db.tasks),bar=(p,x='')=>`${p}%<div class="bar ${x}"><i style="width:${p}%"></i></div>`;
+ return`<h2>تقرير الإنجاز والتأخير حسب المقرر</h2><p>الفرقة الأولى، تكنولوجيا التعليم. تاريخ التقرير: ${fmt(new Date())}</p>
+ ${stats([['الطلاب',db.students.length],['التاسكات',a.n],['نسبة الإنجاز',a.pc+'%'],['نسبة التأخير',a.pl+'%']])}
+ <p class="noprint"><button class="p" data-a="print">طباعة / حفظ PDF</button> <button data-a="csv">تصدير CSV</button></p>
+ <div class="scroll"><table><tr><th>المقرر</th><th>القائم بالتدريس</th><th>التاسكات</th><th>الإنجاز</th><th>التأخير</th></tr>${rowsData().map(r=>`<tr><td>${esc(r.c.course_name)}</td><td>${esc(r.c.instructor_name)}</td><td>${r.n}</td><td>${bar(r.pc)}</td><td>${bar(r.pl,'lt')}</td></tr>`).join('')}</table></div>
+ <p><small>التأخير يشمل ما سُلِّم بعد الموعد وما لم يُسلَّم بعد انتهائه.</small></p>`;
+}
+function csv(){
+ const rows=[['رمز المقرر','المقرر','عدد التاسكات','التسليمات المطلوبة','المنجز','المتأخر','نسبة الإنجاز %','نسبة التأخير %'],...rowsData().map(r=>[r.c.course_code,r.c.course_name,r.n,r.all,r.ok,r.late,r.pc,r.pl])];
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n')],{type:'text/csv'}));
+ a.download='taskway-report.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-a]');if(!b)return;
+ const a=b.dataset.a,v=b.dataset.v;
+ if(a==='login'){role=v;sid=$('#who').value;view='home';reminders();render()}
+ else if(a==='out'){role=null;editing=null;render()}
+ else if(a==='view'){view=v;editing=null;render()}
+ else if(a==='open'){const n=db.notifications.find(x=>x.notification_id===b.dataset.n);if(n){n.is_read=true;save();render()}detail(v)}
+ else if(a==='submit')submit(v);
+ else if(a==='close')$('dialog').close();
+ else if(a==='bell')bell();
+ else if(a==='readall'){db.notifications.forEach(n=>{if(n.student_id===sid)n.is_read=true});save();render();bell()}
+ else if(a==='copy'){const t=task(v).location_or_link;(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>b.textContent='تم النسخ',()=>b.textContent='تعذر النسخ، حدده يدوياً')}
+ else if(a==='savetask')saveTask();
+ else if(a==='edit'){editing=v;render();scrollTo(0,0)}
+ else if(a==='cancel'){editing=null;render()}
+ else if(a==='review')review(v);
+ else if(a==='print')print();
+ else if(a==='csv')csv();
+ else if(a==='del'||a==='reset'){
+  if(!b.dataset.sure){const old=b.textContent;b.dataset.sure=1;b.textContent='اضغط مرة أخرى للتأكيد';setTimeout(()=>{delete b.dataset.sure;b.textContent=old},3000);return}
+  if(a==='reset'){db=seed();save();editing=null;F={q:'',c:'',t:'',s:''};sid='STU-2026-01';delete b.dataset.sure;b.textContent='إعادة ضبط البيانات التجريبية'}
+  else{['tasks','submissions','notifications'].forEach(k=>db[k]=db[k].filter(x=>x.task_id!==v));if(editing===v)editing=null;save()}
+  if(role)reminders();render();
+ }
+});
+document.addEventListener('input',e=>{const k=e.target.id;if(k in F&&$('#list')){F[k]=e.target.value;list()}});
+document.addEventListener('change',e=>{if(e.target.id==='role'){role=e.target.value;view='home';editing=null;reminders();render()}});
+setInterval(()=>document.querySelectorAll('[data-dl]').forEach(x=>x.textContent=left(x.dataset.dl)),30000);
+load();render();
+</script>
+</body>
+</html>
